@@ -1,6 +1,6 @@
 # 🎂 Smart Cake Order Reminder & Booking System
 
-A full-stack web application with Admin and Customer dashboards, automatic WhatsApp reminders, OTP verification, cake ordering, and payment features.
+A full-stack web application with Admin and Customer dashboards, automatic WhatsApp reminders, OTP verification, cake ordering, and payment features. It sends annual WhatsApp reminders before special occasions and supports online cake ordering, discounts, and home delivery.
 
 ---
 
