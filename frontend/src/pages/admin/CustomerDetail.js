@@ -20,7 +20,9 @@ export default function AdminCustomerDetail() {
     try {
       const r = await adminAPI.sendRegLink(id);
       toast.success(r.data.message);
-    } catch { toast.error('Failed to send'); }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send WhatsApp registration message');
+    }
   };
 
   const handleAddOccasion = async (e) => {
@@ -73,7 +75,7 @@ export default function AdminCustomerDetail() {
         <div className="flex flex-wrap gap-2 mt-4">
           {!customer.is_registered && (
             <button onClick={handleSendLink} className="px-4 py-2 cake-gradient text-white rounded-xl text-sm font-medium">
-              📤 Send Registration Link
+              📤 Send Registration WhatsApp
             </button>
           )}
           <button onClick={handleManualReminder} className="px-4 py-2 bg-purple-100 text-purple-700 rounded-xl text-sm font-medium hover:bg-purple-200">

@@ -49,20 +49,31 @@ The app will open at **http://localhost:3000**
 
 ## 📱 WhatsApp API Setup
 
-By default the app runs in **MOCK mode** — all WhatsApp messages are printed to the backend console instead of actually being sent.
+Without WhatsApp credentials, general WhatsApp messages run in **MOCK mode** and are printed to the backend console. Registration links are not mocked: the admin action reports an error unless real WhatsApp delivery is configured.
 
-To enable real WhatsApp messaging:
+To send registration links to customers' WhatsApp accounts:
 
 1. Create a [Meta for Developers](https://developers.facebook.com) account
 2. Create a WhatsApp Business App
-3. Get your **Phone Number ID** and **Access Token**
-4. Edit `backend/.env`:
+3. Get your **Phone Number ID** and a valid **Access Token**
+4. In WhatsApp Manager, create and get approval for a utility template named `customer_registration`, in language `en`, with two body placeholders:
+   - `{{1}}` for the customer's name
+   - `{{2}}` for the registration link
+5. Set `APP_URL` to the publicly accessible HTTPS URL of the deployed frontend. A localhost URL cannot be opened by customers.
+6. Copy `backend/.env.example` to `backend/.env` and set:
 
 ```env
-WHATSAPP_PHONE_NUMBER_ID=your_actual_phone_number_id
-WHATSAPP_ACCESS_TOKEN=your_actual_access_token
+WHATSAPP_PHONE_NUMBER_ID=your_phone_number_id
+WHATSAPP_ACCESS_TOKEN=your_access_token
+WHATSAPP_DEFAULT_COUNTRY_CODE=91
+WHATSAPP_REGISTRATION_TEMPLATE=customer_registration
+WHATSAPP_REGISTRATION_TEMPLATE_LANGUAGE=en
 APP_URL=https://your-domain.com
 ```
+
+For example, the approved template body can say: `Hi {{1}}, welcome to Sweet Dreams Cake Shop! Complete your registration using this link: {{2}} (link valid for 48 hours.)`
+
+In the admin dashboard, open **Customers** and click **Send WhatsApp** for an unregistered customer. The customer's number must be reachable on WhatsApp and formatted with a country code, or be a 10-digit local number for the configured default country. Restart the backend after changing `.env`.
 
 ---
 
@@ -234,6 +245,9 @@ JWT_EXPIRES_IN=7d
 WHATSAPP_API_URL=https://graph.facebook.com/v18.0
 WHATSAPP_PHONE_NUMBER_ID=your_phone_number_id
 WHATSAPP_ACCESS_TOKEN=your_access_token
+WHATSAPP_DEFAULT_COUNTRY_CODE=91
+WHATSAPP_REGISTRATION_TEMPLATE=customer_registration
+WHATSAPP_REGISTRATION_TEMPLATE_LANGUAGE=en
 APP_URL=http://localhost:3000
 OTP_EXPIRY_MINUTES=10
 REMINDER_DAYS_BEFORE=3

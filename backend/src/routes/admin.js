@@ -9,6 +9,18 @@ const { processReminders } = require('../services/reminderScheduler');
 const router = express.Router();
 router.use(authenticateToken, requireAdmin);
 
+function getPublicRegistrationBaseUrl() {
+  try {
+    const appUrl = new URL(process.env.APP_URL);
+    const isLocalhost = appUrl.hostname === 'localhost' || appUrl.hostname.endsWith('.localhost');
+    const isLoopback = appUrl.hostname === '127.0.0.1' || appUrl.hostname === '[::1]';
+    if (appUrl.protocol !== 'https:' || isLocalhost || isLoopback || appUrl.search || appUrl.hash) return null;
+    return `${appUrl.origin}${appUrl.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+}
+
 // ── DASHBOARD ─────────────────────────────────────────────────────────────────
 router.get('/dashboard', async (req, res) => {
   try {
@@ -71,6 +83,10 @@ router.post('/customers', async (req, res) => {
     const db = await getDb();
     const { name, whatsapp_number, email, occasion_type, occasion_date, reminder_consent, purchase_items, purchase_amount, notes, send_registration_link } = req.body;
     if (!name || !whatsapp_number) return res.status(400).json({ success: false, message: 'Name and WhatsApp required' });
+    const registrationBaseUrl = send_registration_link ? getPublicRegistrationBaseUrl() : null;
+    if (send_registration_link && !registrationBaseUrl) {
+      return res.status(503).json({ success: false, message: 'Set APP_URL to your public HTTPS website before sending WhatsApp registration links.' });
+    }
 
     const num = whatsapp_number.replace(/\D/g, '');
     const existing = await db.get('SELECT id FROM customers WHERE whatsapp_number = ?', num);
@@ -91,11 +107,17 @@ router.post('/customers', async (req, res) => {
     if (purchase_items && purchase_amount) {
       await db.run('INSERT INTO purchase_history (customer_id, purchase_date, items, total_amount, notes, added_by_admin) VALUES (?,date("now"),?,?,?,?)', [customerId, purchase_items, purchase_amount, notes || null, req.user.id]);
     }
+    let responseMessage = 'Customer added';
+    let registrationMessageSent;
     if (send_registration_link) {
-      const regLink = `${process.env.APP_URL}/register/${regToken}`;
-      await sendRegistrationLink(num, name, regLink);
+      const regLink = `${registrationBaseUrl}/register/${regToken}`;
+      const result = await sendRegistrationLink(num, name, regLink);
+      registrationMessageSent = result.success;
+      responseMessage = result.success
+        ? 'Customer added and registration WhatsApp sent.'
+        : `Customer added, but registration WhatsApp was not sent: ${result.error}`;
     }
-    res.status(201).json({ success: true, message: 'Customer added', customerId });
+    res.status(201).json({ success: true, message: responseMessage, customerId, registrationMessageSent });
   } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 
@@ -116,12 +138,21 @@ router.post('/customers/:id/send-registration-link', async (req, res) => {
     const db = await getDb();
     const customer = await db.get('SELECT * FROM customers WHERE id = ?', req.params.id);
     if (!customer) return res.status(404).json({ success: false, message: 'Not found' });
+    if (customer.is_registered) return res.status(409).json({ success: false, message: 'Customer is already registered.' });
+    const registrationBaseUrl = getPublicRegistrationBaseUrl();
+    if (!registrationBaseUrl) {
+      return res.status(503).json({ success: false, message: 'Set APP_URL to your public HTTPS website before sending WhatsApp registration links.' });
+    }
     const regToken = uuidv4();
     const expires = new Date(Date.now() + 48 * 3600000).toISOString();
     await db.run('UPDATE customers SET registration_token=?, registration_token_expires=? WHERE id=?', [regToken, expires, customer.id]);
-    const regLink = `${process.env.APP_URL}/register/${regToken}`;
+    const regLink = `${registrationBaseUrl}/register/${regToken}`;
     const result = await sendRegistrationLink(customer.whatsapp_number, customer.name, regLink);
-    res.json({ success: result.success, message: result.success ? 'Link sent' : 'Failed', link: regLink });
+    if (!result.success) {
+      const status = result.error.includes('not configured') ? 503 : 502;
+      return res.status(status).json({ success: false, message: `WhatsApp registration message was not sent: ${result.error}` });
+    }
+    res.json({ success: true, message: 'Registration WhatsApp sent.' });
   } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 

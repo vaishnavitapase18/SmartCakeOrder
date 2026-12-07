@@ -1,43 +1,57 @@
 const axios = require('axios');
 
-const WHATSAPP_API_URL = process.env.WHATSAPP_API_URL || 'https://graph.facebook.com/v18.0';
-const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
-const ACCESS_TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
+function normalizeWhatsAppNumber(phoneNumber) {
+  const digits = String(phoneNumber || '').replace(/\D/g, '');
+  const countryCode = String(process.env.WHATSAPP_DEFAULT_COUNTRY_CODE || '91').replace(/\D/g, '');
+  let normalized = digits;
 
-/**
- * Send a WhatsApp text message via Meta Cloud API
- */
-async function sendWhatsAppMessage(to, message) {
-  // Normalize phone number (remove spaces, dashes, ensure no leading +)
-  const normalizedTo = to.replace(/\D/g, '');
+  if (digits.length === 10) {
+    normalized = `${countryCode}${digits}`;
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    normalized = `${countryCode}${digits.slice(1)}`;
+  }
 
-  // If WhatsApp is not configured, log and return mock response (dev mode)
-  if (!PHONE_NUMBER_ID || PHONE_NUMBER_ID === 'your_phone_number_id') {
-    console.log(`📱 [WhatsApp MOCK] To: ${normalizedTo}`);
-    console.log(`📝 Message:\n${message}`);
+  if (!/^[1-9]\d{7,14}$/.test(normalized)) {
+    throw new Error('Enter a valid WhatsApp number with its country code.');
+  }
+
+  return normalized;
+}
+
+function getWhatsAppConfig() {
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+
+  return {
+    apiUrl: process.env.WHATSAPP_API_URL || 'https://graph.facebook.com/v18.0',
+    phoneNumberId: phoneNumberId && phoneNumberId !== 'your_phone_number_id' ? phoneNumberId : null,
+    accessToken: accessToken && accessToken !== 'your_whatsapp_access_token' ? accessToken : null,
+  };
+}
+
+async function sendCloudApiMessage(to, payload) {
+  const config = getWhatsAppConfig();
+  if (!config.phoneNumberId || !config.accessToken) {
     return {
-      success: true,
-      messageId: `mock_${Date.now()}`,
-      mock: true,
+      success: false,
+      error: 'WhatsApp is not configured. Set WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN in backend/.env.',
     };
+  }
+
+  let normalizedTo;
+  try {
+    normalizedTo = normalizeWhatsAppNumber(to);
+  } catch (error) {
+    return { success: false, error: error.message };
   }
 
   try {
     const response = await axios.post(
-      `${WHATSAPP_API_URL}/${PHONE_NUMBER_ID}/messages`,
-      {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: normalizedTo,
-        type: 'text',
-        text: {
-          preview_url: false,
-          body: message,
-        },
-      },
+      `${config.apiUrl}/${config.phoneNumberId}/messages`,
+      { messaging_product: 'whatsapp', recipient_type: 'individual', to: normalizedTo, ...payload },
       {
         headers: {
-          Authorization: `Bearer ${ACCESS_TOKEN}`,
+          Authorization: `Bearer ${config.accessToken}`,
           'Content-Type': 'application/json',
         },
       }
@@ -49,12 +63,39 @@ async function sendWhatsAppMessage(to, message) {
       mock: false,
     };
   } catch (error) {
-    console.error('WhatsApp API Error:', error.response?.data || error.message);
+    const message = error.response?.data?.error?.message || error.message;
+    console.error('WhatsApp API Error:', message);
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * Send a WhatsApp text message via Meta Cloud API
+ */
+async function sendWhatsAppMessage(to, message) {
+  let normalizedTo;
+  try {
+    normalizedTo = normalizeWhatsAppNumber(to);
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+
+  // If WhatsApp is not configured, log and return mock response (dev mode)
+  const config = getWhatsAppConfig();
+  if (!config.phoneNumberId) {
+    console.log(`📱 [WhatsApp MOCK] To: ${normalizedTo}`);
+    console.log(`📝 Message:\n${message}`);
     return {
-      success: false,
-      error: error.response?.data?.error?.message || error.message,
+      success: true,
+      messageId: `mock_${Date.now()}`,
+      mock: true,
     };
   }
+
+  return sendCloudApiMessage(to, {
+    type: 'text',
+    text: { preview_url: false, body: message },
+  });
 }
 
 /**
@@ -76,8 +117,20 @@ async function sendOTP(phoneNumber, otp) {
  * Send registration link
  */
 async function sendRegistrationLink(phoneNumber, customerName, registrationLink) {
-  const message = `🎂 *Welcome to Sweet Dreams Cake Shop!*\n\nHello ${customerName}! Thank you for your purchase.\n\nComplete your registration to:\n✅ View your order history\n✅ Get exclusive offers\n✅ Easy reordering\n✅ Track deliveries\n\n👉 Register here: ${registrationLink}\n\n(Link valid for 48 hours)\n\n— *Sweet Dreams Cake Shop*`;
-  return await sendWhatsAppMessage(phoneNumber, message);
+  return sendCloudApiMessage(phoneNumber, {
+    type: 'template',
+    template: {
+      name: process.env.WHATSAPP_REGISTRATION_TEMPLATE || 'customer_registration',
+      language: { code: process.env.WHATSAPP_REGISTRATION_TEMPLATE_LANGUAGE || 'en' },
+      components: [{
+        type: 'body',
+        parameters: [
+          { type: 'text', text: customerName },
+          { type: 'text', text: registrationLink },
+        ],
+      }],
+    },
+  });
 }
 
 /**

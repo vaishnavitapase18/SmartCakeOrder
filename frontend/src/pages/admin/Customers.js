@@ -15,8 +15,12 @@ function AddCustomerModal({ onClose, onSaved }) {
     e.preventDefault();
     setLoading(true);
     try {
-      await adminAPI.createCustomer(form);
-      toast.success('Customer added successfully!');
+      const result = await adminAPI.createCustomer(form);
+      if (result.data.registrationMessageSent === false) {
+        toast.error(result.data.message);
+      } else {
+        toast.success(result.data.message || 'Customer added successfully!');
+      }
       onSaved();
       onClose();
     } catch (err) {
@@ -133,7 +137,9 @@ export default function AdminCustomers() {
     try {
       const r = await adminAPI.sendRegLink(id);
       toast.success(r.data.message);
-    } catch { toast.error('Failed to send link'); }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send WhatsApp registration message');
+    }
   };
 
   return (
@@ -194,7 +200,7 @@ export default function AdminCustomers() {
                     <Link to={`/admin/customers/${c.id}`} className="text-orange-500 hover:text-orange-700 text-xs font-medium">View</Link>
                     {!c.is_registered && (
                       <button onClick={(e) => handleSendLink(c.id, e)} className="text-blue-500 hover:text-blue-700 text-xs font-medium">
-                        Send Link
+                        Send WhatsApp
                       </button>
                     )}
                   </div>
